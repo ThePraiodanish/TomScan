@@ -2,7 +2,21 @@
 
 A lightweight network scanner with scan-diff colouring, inspired by Angry IP Scanner 2.21.
 
+![TomScan IP-Scanner 1.1](TomScan_IP-Scanner_1.1_GUI.png)
+
 TomScan discovers devices on your local network and displays their IP address, ping time, hostname, MAC address and (optionally) open ports. Running a second scan highlights **new** devices in green and **lost** devices in red.
+
+## Features
+
+- Auto-detects your local subnet and fills in the IP range
+- Threaded ping sweep for fast scanning
+- ARP table lookup for MAC addresses
+- Hostname resolution via DNS and NetBIOS
+- Optional port scanning with configurable port list
+- Scan-diff colouring: **green** = new device, **red** = lost device
+- Filter and search scan results
+- CSV export
+- Dark-themed UI
 
 ## Requirements
 
