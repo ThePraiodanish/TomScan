@@ -147,6 +147,46 @@ def bulk_arp_lookup() -> dict[str, str]:
     return arp_map
 
 
+def get_interface_netmask(local_ip: str) -> Optional[str]:
+    """Return the subnet mask for the interface that owns *local_ip*."""
+    try:
+        if _SYSTEM == "windows":
+            text_kw = {}
+            result = subprocess.run(
+                ["netsh", "interface", "ip", "show", "addresses"],
+                capture_output=True, stdin=subprocess.DEVNULL,
+                timeout=5, **_SUBPROCESS_KWARGS, **text_kw)
+            # Look for the block containing our IP, then grab its mask
+            for block in re.split(r"\r?\n\r?\n", result.stdout):
+                if local_ip in block:
+                    m = re.search(r"(?:Subnet|Mask)[^\d]*([\d.]+)", block,
+                                  re.IGNORECASE)
+                    if m:
+                        return m.group(1)
+        else:
+            text_kw = {"text": True}
+            result = subprocess.run(
+                ["ifconfig"], capture_output=True,
+                stdin=subprocess.DEVNULL, timeout=5, **text_kw)
+            # macOS / Linux: find "inet <local_ip> ... netmask 0xff..."
+            for block in re.split(r"\r?\n(?=\S)", result.stdout):
+                if f"inet {local_ip} " not in block and \
+                   f"inet {local_ip}\t" not in block:
+                    continue
+                # macOS uses hex: netmask 0xffffff00
+                m = re.search(r"netmask\s+(0x[0-9a-fA-F]+)", block)
+                if m:
+                    mask_int = int(m.group(1), 16)
+                    return socket.inet_ntoa(struct.pack(">I", mask_int))
+                # Linux uses dotted: netmask 255.255.255.0
+                m = re.search(r"netmask\s+([\d.]+)", block)
+                if m:
+                    return m.group(1)
+    except Exception:
+        pass
+    return None
+
+
 def scan_ports(ip: str, ports: list[int], timeout: float = 0.5) -> list[int]:
     open_ports = []
     for port in ports:

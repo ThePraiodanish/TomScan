@@ -12,13 +12,14 @@ from constants import (
 )
 from dialogs import OptionsDialog, PortDialog
 from models import DiffStatus, HostEntry, ScanConfig
+import network
 from scanner import ScanEngine
 
 
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("TomScan IP-Scanner 1.1")
+        self.root.title("TomScan IP-Scanner 1.2")
         self.root.geometry("900x600")
         self.root.minsize(700, 400)
 
@@ -205,6 +206,8 @@ class App:
         scan_menu.add_command(label="Stop Scan", command=self._on_stop)
         scan_menu.add_separator()
         scan_menu.add_command(label="Export CSV...", command=self._export_csv)
+        scan_menu.add_command(label="Import CSV...", command=self._import_csv,
+                              accelerator="Ctrl+I")
         scan_menu.add_separator()
         scan_menu.add_command(label="Quit", command=self.root.quit,
                               accelerator="Ctrl+Q")
@@ -219,6 +222,7 @@ class App:
         menubar.add_cascade(label="Help", menu=help_menu)
 
         self.root.bind_all("<Control-s>", lambda e: self._on_start())
+        self.root.bind_all("<Control-i>", lambda e: self._import_csv())
         self.root.bind_all("<Control-q>", lambda e: self.root.quit())
 
     # ── Toolbar ──────────────────────────────────────────────────────
@@ -614,10 +618,13 @@ class App:
     def _show_about(self):
         messagebox.showinfo(
             "About TomScan",
-            "TomScan IP-Scanner 1.1\n\n"
+            "TomScan IP-Scanner 1.2\n\n"
             "A simple network scanner with scan diff coloring.\n"
             "New devices: green | Lost devices: red\n\n"
-            "Inspired by Angry IP Scanner 2.21")
+            "Inspired by Angry IP Scanner 2.21\n\n"
+            "Freeware by Thomas Gulden, 2026\n"
+            "For updates visit:\n"
+            "https://github.com/ThePraiodanish/TomScan")
 
     # ── Export ───────────────────────────────────────────────────────
 
@@ -639,6 +646,100 @@ class App:
                     writer.writerow(self._entry_to_row(entry))
         self.status_var.set(f"Exported to {path}")
 
+    # ── Import ──────────────────────────────────────────────────────
+
+    def _import_csv(self):
+        if self._scanning:
+            return
+
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
+        if not path:
+            return
+
+        import csv
+        imported_entries: list[HostEntry] = []
+        try:
+            with open(path, "r", newline="") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    ip = row.get("IP Address", "").strip()
+                    if not ip:
+                        continue
+                    try:
+                        ipaddress.IPv4Address(ip)
+                    except ValueError:
+                        continue
+
+                    ping_str = row.get("Ping (ms)", "").strip()
+                    ping_ms = float(ping_str) if ping_str else None
+                    hostname = row.get("Hostname", "").strip()
+                    mac = row.get("MAC Address", "").strip()
+                    ports_str = row.get("Ports", "").strip()
+                    open_ports = []
+                    if ports_str:
+                        open_ports = [int(p.strip()) for p in ports_str.split(",")
+                                      if p.strip().isdigit()]
+
+                    entry = HostEntry(
+                        ip=ip, alive=True, ping_ms=ping_ms,
+                        hostname=hostname, mac=mac, open_ports=open_ports)
+                    imported_entries.append(entry)
+        except Exception as e:
+            messagebox.showerror("Import Error", f"Could not read CSV:\n{e}")
+            return
+
+        if not imported_entries:
+            messagebox.showwarning("Import", "No valid entries found in CSV.")
+            return
+
+        imported_ips = {e.ip for e in imported_entries}
+
+        if self.all_entries:
+            # Current entries exist — treat import as previous scan, diff against it
+            current_alive = {e.ip for e in self.all_entries if e.alive}
+
+            for entry in self.all_entries:
+                if not entry.alive:
+                    continue
+                if entry.ip in imported_ips:
+                    entry.diff_status = DiffStatus.UNCHANGED
+                else:
+                    entry.diff_status = DiffStatus.NEW
+
+            # Add lost entries: IPs in import but not in current scan
+            for imp in imported_entries:
+                if imp.ip not in current_alive:
+                    imp.alive = False
+                    imp.ping_ms = None
+                    imp.diff_status = DiffStatus.LOST
+                    self.all_entries.append(imp)
+
+            self.engine.set_baseline(imported_ips)
+            self._refresh_treeview()
+
+            alive = sum(1 for e in self.all_entries if e.alive)
+            new = sum(1 for e in self.all_entries
+                      if e.diff_status == DiffStatus.NEW)
+            lost = sum(1 for e in self.all_entries
+                       if e.diff_status == DiffStatus.LOST)
+            parts = [f"Imported | Alive: {alive}"]
+            if new:
+                parts.append(f"New: {new}")
+            if lost:
+                parts.append(f"Lost: {lost}")
+            self.status_var.set(" | ".join(parts))
+        else:
+            # No current scan — show imported entries and set as baseline
+            for entry in imported_entries:
+                entry.diff_status = DiffStatus.FIRST_SCAN
+                self._add_entry_to_ui(entry)
+
+            self.engine.set_baseline(imported_ips)
+            self.status_var.set(
+                f"Imported {len(imported_entries)} hosts from CSV (baseline set)")
+
     # ── Auto-detect local subnet ─────────────────────────────────────
 
     def _detect_local_range(self):
@@ -647,6 +748,19 @@ class App:
             s.connect(("8.8.8.8", 80))
             local_ip = s.getsockname()[0]
             s.close()
+
+            mask = network.get_interface_netmask(local_ip)
+            if mask:
+                iface = ipaddress.IPv4Interface(f"{local_ip}/{mask}")
+                net = iface.network
+                # First usable host to last usable host
+                hosts = list(net.hosts())
+                if hosts:
+                    self.start_ip_var.set(str(hosts[0]))
+                    self.end_ip_var.set(str(hosts[-1]))
+                    return
+
+            # Fallback: assume /24
             parts = local_ip.split(".")
             self.start_ip_var.set(f"{parts[0]}.{parts[1]}.{parts[2]}.1")
             self.end_ip_var.set(f"{parts[0]}.{parts[1]}.{parts[2]}.254")

@@ -22,6 +22,11 @@ class ScanEngine:
         self._previous_alive.clear()
         self._is_first_scan = True
 
+    def set_baseline(self, alive_ips: set[str]):
+        """Set imported scan data as the previous-scan baseline for diffing."""
+        self._previous_alive = alive_ips
+        self._is_first_scan = False
+
     def start_scan(self, config: ScanConfig,
                    on_host_scanned, on_scan_complete, on_progress,
                    on_hosts_updated=None):

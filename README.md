@@ -2,7 +2,7 @@
 
 A lightweight network scanner with scan-diff colouring, inspired by Angry IP Scanner 2.21.
 
-![TomScan IP-Scanner 1.1](TomScan_IP-Scanner_1.1_GUI.png)
+![TomScan IP-Scanner 1.2](TomScan_IP-Scanner_1.2_GUI.png)
 
 TomScan discovers devices on your local network and displays their IP address, ping time, hostname, MAC address and (optionally) open ports. Running a second scan highlights **new** devices in green and **lost** devices in red.
 
@@ -15,7 +15,7 @@ TomScan discovers devices on your local network and displays their IP address, p
 - Optional port scanning with configurable port list
 - Scan-diff colouring: **green** = new device, **red** = lost device
 - Filter and search scan results
-- CSV export
+- CSV export and import (import a previous scan as baseline for diffing)
 - Dark-themed UI
 
 ## Requirements
@@ -73,3 +73,9 @@ dialogs.py     Options and port-selection dialogs
 constants.py   Default settings and UI column definitions
 TomScan.spec   PyInstaller build specification
 ```
+
+## License
+
+Freeware by Thomas Gulden, 2026
+
+For updates visit [github.com/ThePraiodanish/TomScan](https://github.com/ThePraiodanish/TomScan)
